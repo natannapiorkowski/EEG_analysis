@@ -49,23 +49,38 @@ for subjectNo = 1:length(EEG_files)
     numSamples = size(data, 1);
     numTrials = size(data, 2);
     time = EEG.times;
+    [~, stim_sample_idx] = min(abs(time));
     maxShift = round(maxShift_ms/1000 * EEG.srate);
     % Normal average
     normal_average = mean(data, 2);
 
     % Add random number of nans at the beginning of each row
-    shuffled_data = nan(size(data));
     % Random shift for each trial
-    N = randi([0, maxShift], 1, numTrials);
+    N = randi([-maxShift, maxShift], 1, numTrials);
     average_shift = round(mean(N));
+    shuffled_data = nan(size(data));
+    
     for i = 1:numTrials
         n = N(i);
-        shuffled_data(:, i) = [nan(n, 1); data(1:numSamples-n, i)];
+    
+        if n < 0                  % Shift left by abs(n)
+            k = -n;
+            shuffled_data(:, i) = [data(k+1:end, i); nan(k, 1)];
+        elseif n > 0              % Shift right by n
+            shuffled_data(:, i) = [nan(n, 1); data(1:end-n, i)];
+        else
+            shuffled_data(:, i) = data(:, i);
+        end
     end
-
     shuffled_average = mean(shuffled_data, 2, 'omitnan');
-    shuffled_average  = [shuffled_average(average_shift+1:end); nan(average_shift, 1)];
 
+    % Shift shuffled_average by average_shift
+    if average_shift > 0
+        shuffled_average = [nan(average_shift, 1); shuffled_average(1:end-average_shift)];
+    elseif average_shift < 0
+        k = -average_shift;
+        shuffled_average = [shuffled_average(k+1:end); nan(k, 1)];
+    end
 
     %% Plot!
     figure()
@@ -75,22 +90,34 @@ for subjectNo = 1:length(EEG_files)
     ax.XAxisLocation = "origin";
     ax.YAxisLocation = "origin";
 
-    % plot normal average
-    plot(time, normal_average, 'blue', 'LineWidth', 1, 'DisplayName', 'Normal average')
-    line(ax, [min(time(:)) 0], [mean(normal_average) mean(normal_average)], ...
-        'LineStyle', '--', 'Color', 'b', 'LineWidth', 1, ...
-        'DisplayName', 'normal baseline mean');
-
-    % Plot shuffled average
-    plot(time, shuffled_average, "r", 'DisplayName', 'Shuffled average', 'LineWidth', 2)
-    line(ax, [min(time(:)) 0], [mean(shuffled_average, 'omitnan') mean(shuffled_average, 'omitnan')], ...
-        'LineStyle', '--', 'Color', 'r', 'LineWidth', 1, ...
-        'DisplayName', 'normal baseline mean');
+    baselineStart = max(1, stim_sample_idx - maxShift);
+    baselineEnd = stim_sample_idx;
     
-    yLimits = ylim(ax); % Returns [lowerLimit upperLimit]
-    % [x y width height]
-    rectangle('Position', [min(time), yLimits(1), maxShift_ms, yLimits(2)-yLimits(1)], 'EdgeColor', 'black', 'LineWidth', 1.5) 
-    legend
+    normal_baseline_av = mean(normal_average(baselineStart:baselineEnd), 'omitnan');
+    shuffled_baseline_av = mean(shuffled_average(baselineStart:baselineEnd), 'omitnan');
+
+
+    % plot NORMAL average and baseline average
+    plot(time, normal_average, 'blue', 'LineWidth', 1, 'DisplayName', 'Normal average')
+    %line(ax, [min(time) + maxShift_ms, 0], [normal_baseline_av,  normal_baseline_av], ...
+    %    'LineStyle', '--', 'Color', 'b', 'LineWidth', 1, ...
+    %    'DisplayName', 'normal baseline mean');
+
+    % Plot SHUFFLED average and baseline average
+    plot(time, shuffled_average, "r", 'DisplayName', 'Shuffled average', 'LineWidth', 2)
+    %line(ax, [min(time) + maxShift_ms, 0], [shuffled_baseline_av,  shuffled_baseline_av], ...
+    %    'LineStyle', '--', 'Color', 'r', 'LineWidth', 1, ...
+    %    'DisplayName', 'shuffled baseline mean');
+    
+    yLimits = ylim(ax);
+    rectangle(ax, 'Position', [min(time), yLimits(1), maxShift_ms, diff(yLimits)], ...
+        'FaceColor', 'white', 'FaceAlpha', 0.8, ...
+        'EdgeColor', 'black', 'LineWidth', 1.5);
+    rectangle(ax, 'Position', [max(time)-maxShift_ms, yLimits(1), ...
+        maxShift_ms, diff(yLimits)], ...
+        'FaceColor', 'white', 'FaceAlpha', 0.8, ...
+        'EdgeColor', 'black', 'LineWidth', 1.5);
+    legend    
     hold off
     
 end
